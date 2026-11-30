@@ -53,7 +53,7 @@ class TestModelParser(TestCase):
                 '_project_op("plays_3", (plays,3)).'
                 '_project_op(other, (abc,2)).'
                 # invalid
-                '_project_op(invalid, (abc)).'    
+                '_project_op(invalid, (abc)).'
             )
             # fmt: on
             temp_file.close()
@@ -107,7 +107,7 @@ class TestModelParser(TestCase):
                 '_destroy_op(invalid, abc(3)).'
                 '_destroy_op(invalid2, 2).'
                 # multiple destroy operators with the same name
-                '_destroy_op("percent", p(30)).' 
+                '_destroy_op("percent", p(30)).'
             )
             # fmt: on
             temp_file.close()

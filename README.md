@@ -5,8 +5,8 @@ implementation of LNS using the tools of [potassco](https://potassco.org/).
 
 ## Installation
 
-The framework can be installed with any Python version newer than 3.12
-using pip:
+The framework can be installed with any Python version newer than 3.12 using
+pip:
 
 ```bash
 pip install potassco-fastlane
@@ -47,17 +47,18 @@ You can check a successful installation by running
 ```bash
 $ fastlane -h
 ```
-The [Getting started](https://docs.potassco.org/fastlane/getting_started/) section
-provides information on how to use *fastlane*.
+
+The [Getting started](https://docs.potassco.org/fastlane/getting_started/)
+section provides information on how to use *fastlane*.
 
 ### Converter
 
-The experimental `fastlane-convert` command can be used to convert an alaspo-style
-JSON configuration into a *fastlane* configuration:
+The experimental `fastlane-convert` command can be used to convert an
+alaspo-style JSON configuration into a *fastlane* configuration:
 
 ```bash
 fastlane-convert input.json > out.lp
 ```
 
-Conversion warnings are written to standard error. Use `fastlane-convert --help`
-for command help.
+Conversion warnings are written to standard error. Use
+`fastlane-convert --help` for command help.
