@@ -8,4 +8,3 @@ tools of [potassco](https://potassco.org/).
 
 !!! note
     This project is still under active development.
-

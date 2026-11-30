@@ -8,9 +8,10 @@ other components used during LNS:
 - [LNS Components]
 - [Solvers]
 
-!!!note 
-    Heuristics handling and adaptive components are based on the heulingo implementation 
-    by Irumi Sugimori[^1][^2]. 
+!!! note
+
+    Heuristics handling and adaptive components are based on the heulingo implementation
+    by Irumi Sugimori[^1][^2].
 
 
 

@@ -71,7 +71,7 @@ lns = LNS(
 The same search can be performed through the command line as follows:
 
 ```bash
-fastlane --seed=42 --time-limit=60 ./examples/golf.lp 
+fastlane --seed=42 --time-limit=60 ./examples/golf.lp
 ```
 
 When no filenames are provided, the CLI reads piped or redirected standard input.
@@ -94,7 +94,7 @@ with the solution cost derived by the solver.
 
 When using `--destruction=declarative`, additional helper atoms should be specified. These include:
 ```
-_project_op(ID,S).           % ID: identifier, S: signature 
+_project_op(ID,S).           % ID: identifier, S: signature
 _project(ID,A).              % ID: identifier, A: affected atom
 _destroy_op(ID,V)            % ID: identifier, V: value i.e. percent/number/auto
 _destroy(ID,A,S)             % ID: identifier, A: affected atom, S: selected term for destruction
@@ -122,7 +122,7 @@ Generated rules are written to standard output. Any warnings go to standard erro
 
 Declarative relax/destroy operators accept nonnegative integer counts, fractions
 between zero and one corresponding to whole percentages, or `"auto"`. Invalid
-entries are skipped in full, while unsupported destroy types are ignored. 
+entries are skipped in full, while unsupported destroy types are ignored.
 `randomAtoms` rates are collected but are not yet supported.
 
 For declarative operators, the first valid entry for each name is used. Later

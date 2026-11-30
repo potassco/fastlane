@@ -64,7 +64,7 @@ The following lines define three configurations using the previously defined ope
 For each configuration one or more project, destroy and search operators can be defined.
 Search parameters are optional.
 Finally, the `_strategy` atoms selects the strategy to be used, in this case `RouletteWheelStrategy`,
-and adds the configurations to the portfolio. 
+and adds the configurations to the portfolio.
 
 ```
 % _project_op(name, signature).
@@ -121,7 +121,9 @@ We can configure the search by providing additional parameters or provide a new
 `LNSOptions` object during initialization.
 
 !!! note
-    You can interrupt *fastlane* at any time using `Ctrl+C`.
+    Press `Ctrl+C` once to stop the search and print the best result available.
+    If shutdown is stuck, press `Ctrl+C` again to terminate without waiting for
+    cleanup or the final output.
 
     The seed can only influence the search to a certain degree but not
     guarantee reproducibility, due to different timings and interrupts. For example, if
@@ -195,7 +197,7 @@ to dynamically choose the most optimal destruction rate.
 
     ```python
     from fastlane.lns import LNS
-    
+
     lns = LNS(
         ["./examples/golf_demo.lp"],
         {
@@ -225,7 +227,7 @@ Lets use ALNPS as an example and enable the debug output to see how configs are 
 and the weights updated:
 
 === "CLI"
-    
+
     ```bash
     fastlane --preset=alnps --seed=42 --init-time-limit=2 --lns-time-limit=2 --log-level=debug ./examples/golf_demo.lp ./examples/golf_config.lp
     ```
@@ -234,7 +236,7 @@ and the weights updated:
 
     ```python
     from fastlane.lns import LNS
-    
+
     lns = LNS(
         ["./examples/golf_demo.lp", "./examples/golf_config.lp"],
         {
