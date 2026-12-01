@@ -164,9 +164,10 @@ class TestTimer(TestCase):
         Test remaining_time method.
         """
         timer = Timer()
-        with mock.patch("fastlane.time.time", side_effect=[100.0, 100.2, 101.2]):
-            timer.start(1)
-            self.assertEqual(timer.remaining_time(), 1)
+        with mock.patch("fastlane.time.time", side_effect=[100.0, 100.2, 101.2, 102.2]):
+            timer.start(2)
+            self.assertAlmostEqual(timer.remaining_time(), 1.8)
+            self.assertAlmostEqual(timer.remaining_time(), 0.8)
             self.assertEqual(timer.remaining_time(), 0)
 
         timer.reset()

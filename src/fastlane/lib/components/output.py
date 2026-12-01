@@ -6,7 +6,7 @@ from math import log10
 from typing import Optional
 
 
-def get_output_format(cost_str: str, time_limit: Optional[int], max_steps: Optional[int]) -> tuple[str, str]:
+def get_output_format(cost_str: str, time_limit: Optional[float], max_steps: Optional[int]) -> tuple[str, str]:
     """
     Get output format string for logging.
 
@@ -19,7 +19,7 @@ def get_output_format(cost_str: str, time_limit: Optional[int], max_steps: Optio
     step_digits = 7
     cost_digits = max(len(cost_str), 4)
     if time_limit is not None:
-        time_digits = max(int(log10(time_limit)) + 1 + 1 + 3, time_digits)
+        time_digits = max(int(log10(max(1, time_limit))) + 1 + 1 + 3, time_digits)
     if max_steps is not None:
         step_digits = max(int(log10(max_steps)) + 1, step_digits)
 

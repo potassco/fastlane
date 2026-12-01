@@ -447,7 +447,7 @@ class TestClingoSolveWatcher(TestCase):
         )
         handle.wait.assert_called_once_with()
         self.solver.postprocess_solve.assert_called_once_with(handle.last.return_value, handle.get.return_value)
-        self.solver.logger.info.assert_called_once_with("%s timer ringing after %s seconds", "Solve", 10)
+        self.solver.logger.info.assert_called_once_with("%s timer ringing after %.3f seconds", "Solve", 10)
         schedule.assert_has_calls([mock.call(10), mock.call(5)])
         solve_alarm.cancel.assert_called_once_with()
         solve_alarm.join.assert_called_once_with()
@@ -496,4 +496,4 @@ class TestClingoSolveWatcher(TestCase):
 
         self.assertTrue(watcher.solve_timer.is_ringing)
         self.assertFalse(watcher.active)
-        solver.logger.info.assert_any_call("%s timer ringing after %s seconds", "Solve", mock.ANY)
+        solver.logger.info.assert_any_call("%s timer ringing after %.3f seconds", "Solve", mock.ANY)

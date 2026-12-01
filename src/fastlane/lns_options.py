@@ -60,6 +60,7 @@ class LNSOptions:
         configurations in each iteration.
 
     :param init_time_limit: Time limit for the initial solve call in seconds.
+    :param init_time_limit_include_grounding: Include grounding time in the initial time budget.
     :param init_solve_limit: Stop initial solve call after this many conflicts
         and restarts, None or "umax,umax" for no limit.
     :param init_cutoff: Time limit to find new model during initial solving.
@@ -109,7 +110,7 @@ class LNSOptions:
     solver: Solver = field(default_factory=ClingoSolver)
     seed: Optional[int] = None
     # time limit for entire program
-    time_limit: Optional[int] = None
+    time_limit: Optional[float] = None
     max_steps: Optional[int] = None
 
     status_interval: int = 50
@@ -132,10 +133,11 @@ class LNSOptions:
 
     # init solver configuration
     # time limit for initial solution
-    init_time_limit: Optional[int] = 10
+    init_time_limit: Optional[float] = 10
+    init_time_limit_include_grounding: bool = False
     init_solve_limit: Optional[str] = None
     # time limit to find new model during initial solving
-    init_cutoff: Optional[int] = None
+    init_cutoff: Optional[float] = None
 
     init_configuration: Optional[str] = None
     init_opt_strategy: Optional[str] = None
@@ -158,10 +160,10 @@ class LNSOptions:
 
     # lns solver configuration
     # time limit for solver in each LNS step
-    lns_time_limit: Optional[int] = 5
+    lns_time_limit: Optional[float] = 5
     lns_solve_limit: Optional[str] = None
     # time limit to find new model during lns solving
-    lns_cutoff: Optional[int] = None
+    lns_cutoff: Optional[float] = None
 
     lns_time_limit_increase_rate: int = 0
     lns_solve_limit_increase_rate: int = 0

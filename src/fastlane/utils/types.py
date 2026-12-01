@@ -2,7 +2,7 @@
 Additional types used in the LNS framework.
 """
 
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Iterable, Iterator, Literal, TypeAlias, TypedDict
 
@@ -267,7 +267,7 @@ class PrioritizeOperator(MutableMapping[PrioritizeKey, Any]):
 
 
 @dataclass
-class SearchOperator(MutableMapping[str, int | str]):
+class SearchOperator(MutableMapping[str, float | str]):
     """
     Validated container for per-configuration LNS solver options.
 
@@ -276,9 +276,9 @@ class SearchOperator(MutableMapping[str, int | str]):
     """
 
     name: str
-    _options: dict[str, int | str] = field(default_factory=dict, init=False)
+    _options: dict[str, float | str] = field(default_factory=dict, init=False)
 
-    _INTEGER_OPTIONS: ClassVar[frozenset[str]] = frozenset(
+    _TIME_OPTIONS: ClassVar[frozenset[str]] = frozenset(
         {
             "time_limit",
             "cutoff",
@@ -301,20 +301,20 @@ class SearchOperator(MutableMapping[str, int | str]):
     def __len__(self) -> int:
         return len(self._options)
 
-    def __getitem__(self, key: str) -> int | str:
+    def __getitem__(self, key: str) -> float | str:
         return self._options[key]
 
-    def __setitem__(self, key: str, value: int | str) -> None:
+    def __setitem__(self, key: str, value: float | str) -> None:
         self._options[key] = self._validate(key, value)
 
     def __delitem__(self, key: str) -> None:
         del self._options[key]
 
     @classmethod
-    def _validate(cls, key: str, value: object) -> int | str:
-        if key in cls._INTEGER_OPTIONS:
-            if not isinstance(value, int):
-                raise TypeError(f"Search option '{key}' must be int, got {type(value).__name__}.")
+    def _validate(cls, key: str, value: object) -> float | str:
+        if key in cls._TIME_OPTIONS:
+            if not isinstance(value, (int, float)):
+                raise TypeError(f"Search option '{key}' must be a number, got {type(value).__name__}.")
             return value
         if key in cls._STRING_OPTIONS:
             if not isinstance(value, str):
@@ -323,7 +323,7 @@ class SearchOperator(MutableMapping[str, int | str]):
         raise KeyError(f"Unknown search option: '{key}'.")
 
     @classmethod
-    def from_options(cls, name: str, options: dict[str, int | str]) -> "SearchOperator":
+    def from_options(cls, name: str, options: Mapping[str, float | str]) -> "SearchOperator":
         """
         Create a search operator from solver option overrides.
 

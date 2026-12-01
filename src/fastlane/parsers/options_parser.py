@@ -740,6 +740,16 @@ class OptionsParser:
         )
 
         init_solver_group.add_argument(
+            "--init-time-limit-include-grounding",
+            help=_replace_default(
+                "Include grounding time in --init-time-limit [%(default)s]",
+                LNSOptions.init_time_limit_include_grounding,
+            ),
+            action=BooleanOptionalAction,
+            default=UNSET,
+        )
+
+        init_solver_group.add_argument(
             "--init-cutoff",
             help=_replace_default("Set initial solver cutoff [%(default)s]", LNSOptions.init_cutoff),
             default=UNSET,

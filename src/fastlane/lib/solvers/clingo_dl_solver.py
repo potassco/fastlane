@@ -132,7 +132,7 @@ class ClingoDLSolver(ClingoSolver):
         self.logger.debug("assign external %s True.", bound_atom)
 
     # pylint: disable=too-many-branches
-    def _minimize_variable(self, assumptions: list[tuple[clingo.Symbol, bool]], time_limit: Optional[int]) -> None:
+    def _minimize_variable(self, assumptions: list[tuple[clingo.Symbol, bool]], time_limit: Optional[float]) -> None:
         """
         Tighten the bound using the time, conflicts and restarts left by previous passes.
 

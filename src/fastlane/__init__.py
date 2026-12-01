@@ -124,7 +124,7 @@ class Timer:
         self.reset()
         self.start(self._time_limit)
 
-    def remaining_time(self) -> int:
+    def remaining_time(self) -> float:
         """
         Get the remaining time before the timer rings.
 
@@ -132,8 +132,7 @@ class Timer:
         """
         if self._time_limit is None:
             return -1
-        elapsed_time = int(time.time() - self._start_time)
-        return max(0, int(self._time_limit) - elapsed_time)
+        return max(0.0, self._time_limit - (time.time() - self._start_time))
 
     def get_elapsed_time(self) -> float:
         """

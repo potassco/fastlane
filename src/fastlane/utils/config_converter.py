@@ -216,7 +216,7 @@ def _collect_search_parameters(entry: dict[str, Any], name: Symbol, parameters: 
             _collect_search_parameters(value, name, parameters)
         # reuse the same allowed options as model parser
         # pylint: disable-next=protected-access
-        elif key in SearchOperator._INTEGER_OPTIONS | SearchOperator._STRING_OPTIONS:
+        elif key in SearchOperator._TIME_OPTIONS | SearchOperator._STRING_OPTIONS:
             parameters[key] = value
         else:
             warn(f"Unknown key {key} in search operator {name}.")

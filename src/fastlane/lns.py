@@ -9,6 +9,7 @@ import socket
 import threading
 from collections.abc import Generator
 from contextlib import contextmanager
+from time import monotonic
 from types import FrameType
 from typing import Any, Optional
 
@@ -138,13 +139,6 @@ class LNS:
         self.init_solver_config = self.options.get_init_solver_configuration()
         self.lns_solver_config = self.options.get_lns_solver_configuration()
 
-        # set time limit if no solve time limit given or larger than overall time limit
-        init_tl = self.init_solver_config.time_limit
-        tl = self.options.time_limit
-        if tl is not None:
-            if init_tl is None or init_tl > tl:
-                self.init_solver_config.time_limit = tl
-
         # warn about optimality if heuristics are disabled or strict lns-opt-mode
         if self.options.fix == "assumptions":  # nocoverage
             self.logger.warning("Optimality cannot be proven when using assumptions (i.e. heuristics disabled)")
@@ -185,18 +179,23 @@ class LNS:
         """
         Ground the base ASP program.
         """
-        self.solver.ground([("base", [])], self.options.context)
-        # prepare output format and print header
         header, self._iter_format = get_output_format("", self.options.time_limit, self.options.max_steps)
         print(header.format("time in s", "step", "cost"))
-        print(
-            self._iter_format.format(
-                self.timer.get_elapsed_time(),
-                "ground",
-                "",
-            ),
-            flush=True,
-        )
+        print(self._iter_format.format(self.timer.get_elapsed_time(), "setup", ""), flush=True)
+
+        start = monotonic()
+        self.solver.ground([("base", [])], self.options.context)
+        grounding_time = monotonic() - start
+        init_tl = self.init_solver_config.time_limit
+        if self.options.init_time_limit_include_grounding and init_tl is not None:
+            self.init_solver_config.time_limit = max(0.0, init_tl - grounding_time)
+            self.logger.debug("grounding time: %.3f seconds", grounding_time)
+            self.logger.debug(
+                "Initial time limit reduced from %.3f to %.3f seconds to include grounding time.",
+                init_tl,
+                self.init_solver_config.time_limit,
+            )
+        print(self._iter_format.format(self.timer.get_elapsed_time(), "ground", ""), flush=True)
 
     def get_first_solution(self) -> bool:
         """
@@ -204,7 +203,20 @@ class LNS:
 
         :return: Whether a solution was found or not
         """
-        update_time_limit(self, self.init_solver_config)
+        if self.options.time_limit is not None:
+            remaining = self.timer.remaining_time()
+            init_tl = self.init_solver_config.time_limit
+            if init_tl is None or remaining < init_tl:
+                self.init_solver_config.time_limit = remaining
+                self.logger.debug("elapsed time: %.3f seconds", self.timer.get_elapsed_time())
+                self.logger.debug(
+                    "Initial time limit reduced from %s to %.3f seconds to fit into overall time limit.",
+                    f"{init_tl:.3f}" if init_tl is not None else "None",
+                    remaining,
+                )
+        if self.init_solver_config.time_limit == 0:
+            self.new_model = None
+            return False
         self.new_model = self.solver.solve(self.init_solver_config, require_model=True)
         if self.new_model is None:
             return False
@@ -255,7 +267,7 @@ class LNS:
         stop = False
         if self.options.time_limit is not None:
             if self.timer.is_ringing:
-                print(f"Time limit ({self.options.time_limit} seconds) reached.")
+                print(f"Time limit ({self.options.time_limit:.3f} seconds) reached.")
                 stop = True
 
         if self.options.max_steps is not None:
@@ -358,9 +370,11 @@ class LNS:
         :return: Repaired model.
         """
         self._prepare_lns_solver_config()
-
+        # time budget used up, cannot repair
+        if self.options.time_limit is not None and self.lns_solver_config.time_limit == 0:
+            new_model = None
         # heuristics
-        if self.options.fix == "heuristics":
+        elif self.options.fix == "heuristics":
             self.logger.debug("repair using heuristics")
             fixed_atoms_heuristics = get_fixed_atoms_heuristics(
                 self._active_config, self.current_model, fixed_atoms, self.step_c
@@ -632,6 +646,9 @@ class LNS:
         self.logger.debug("# get first solution")
         if not self.get_first_solution():
             if self.interrupted:
+                return
+            if self.init_solver_config.time_limit == 0:
+                print("Time limit exhausted before initial search.")
                 return
             self.logger.error("First solution could not be obtained")
             raise SystemExit

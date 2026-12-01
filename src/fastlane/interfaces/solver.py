@@ -48,8 +48,8 @@ class SolverConfig:
     heuristic: Optional[str] = None
     opt_mode: Optional[str] = None
     solve_limit: Optional[str] = None
-    time_limit: Optional[int] = None
-    cutoff: Optional[int] = None
+    time_limit: Optional[float] = None
+    cutoff: Optional[float] = None
     seed: Optional[int] = None
     variability: bool = True
 
@@ -264,13 +264,13 @@ class SolveWatcher(ABC):
         self.solve_timer: Timer = Timer()
         self.cutoff_timer: Timer = Timer()
         self.active: bool = False
-        self._cutoff_seconds: Optional[int] = None
+        self._cutoff_seconds: Optional[float] = None
         self._cutoff_alarm: Optional[threading.Timer] = None
 
     def solve(
         self,
         time_limit: Optional[float],
-        cutoff: Optional[int] = None,
+        cutoff: Optional[float] = None,
         require_model: bool = False,
     ) -> None:
         """
@@ -292,7 +292,7 @@ class SolveWatcher(ABC):
             self._run_solve()
             for name, timer in (("Solve", self.solve_timer), ("Cutoff", self.cutoff_timer)):
                 if timer.is_ringing:
-                    self.solver.logger.info("%s timer ringing after %s seconds", name, timer.get_elapsed_time())
+                    self.solver.logger.info("%s timer ringing after %.3f seconds", name, timer.get_elapsed_time())
         finally:
             self._cancel(solve_alarm)
             self._cancel(self._cutoff_alarm)

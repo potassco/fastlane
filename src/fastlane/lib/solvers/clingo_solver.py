@@ -188,8 +188,8 @@ class ClingoSolver(Solver):
         else:
             self._assumptions_used = False
 
-        time_limit: Optional[int] = None
-        cutoff: Optional[int] = None
+        time_limit: Optional[float] = None
+        cutoff: Optional[float] = None
         if config is not None:
             self._variability = config.variability
             time_limit = config.time_limit
@@ -198,8 +198,8 @@ class ClingoSolver(Solver):
 
         if self.logger.isEnabledFor(DEBUG_EXTRA):  # nocoverage
             self._control_config_debug()
-            self.logger.debug_extra("time-limit: %s", time_limit)
-            self.logger.debug_extra("cutoff: %s", cutoff)
+            self.logger.debug_extra("time-limit: %s", f"{time_limit:.3f}" if time_limit is not None else "None")
+            self.logger.debug_extra("cutoff: %s", f"{cutoff:.3f}" if cutoff is not None else "None")
 
         self._prepare_solve()
         self._run_watcher(assumptions, time_limit, cutoff, require_model)
@@ -209,7 +209,7 @@ class ClingoSolver(Solver):
         self,
         assumptions: list[tuple[clingo.Symbol, bool]],
         time_limit: Optional[float],
-        cutoff: Optional[int] = None,
+        cutoff: Optional[float] = None,
         require_model: bool = False,
     ) -> None:
         """

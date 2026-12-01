@@ -28,3 +28,7 @@ class TestOutputComponents(TestCase):
         header_none, iter_format_none = get_output_format(cost_str, None, None)
         self.assertEqual(header_none, "{0:>9} - {1:>7}: {2:>7}")
         self.assertEqual(iter_format_none, "{0:>9.3f} - {1:>7}: {2:>7}")
+
+        header_zero, iter_format_zero = get_output_format("", 0, None)
+        self.assertEqual(header_zero, "{0:>9} - {1:>7}: {2:>4}")
+        self.assertEqual(iter_format_zero, "{0:>9.3f} - {1:>7}: {2:>4}")

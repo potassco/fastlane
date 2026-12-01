@@ -96,27 +96,9 @@ class TestLNS(TestCase):
             mock_start.assert_called_once_with(self.lns.options.time_limit)
             mock_get_init_solver_configuration.assert_called_once()
             mock_get_lns_solver_configuration.assert_called_once()
-            self.assertEqual(self.lns.init_solver_config.time_limit, self.lns.options.time_limit)
+            self.assertIs(self.lns.init_solver_config, init_solver_config)
+            self.assertIs(self.lns.lns_solver_config, lns_solver_config)
             mock_seed.assert_called_once_with(42)
-
-        init_solver_config.time_limit = 20
-        with (
-            mock.patch.object(self.lns.timer, "start") as mock_start,
-            mock.patch.object(
-                self.lns.options, "get_init_solver_configuration", return_value=init_solver_config
-            ) as mock_get_init_solver_configuration,
-            mock.patch.object(
-                self.lns.options, "get_lns_solver_configuration", return_value=lns_solver_config
-            ) as mock_get_lns_solver_configuration,
-            mock.patch("fastlane.lns.random.seed") as mock_seed,
-        ):
-            self.lns.pre_setup()
-
-            mock_start.assert_called_once_with(self.lns.options.time_limit)
-            mock_get_init_solver_configuration.assert_called_once()
-            mock_get_lns_solver_configuration.assert_called_once()
-            mock_seed.assert_called_once_with(42)
-            self.assertEqual(self.lns.init_solver_config.time_limit, self.lns.options.time_limit)
 
     def test_setup_solver(self):
         """
@@ -139,22 +121,26 @@ class TestLNS(TestCase):
         """
         self.lns.solver = mock.Mock()
         self.lns.timer = mock.Mock()
-        self.lns.timer.get_elapsed_time.return_value = 5.5
+        self.lns.timer.get_elapsed_time.side_effect = [2.0, 5.5]
         header_fmt = "header: {} | {} | {}"
         iter_fmt = "iter: {} | {} | {}"
         with (
             mock.patch("fastlane.lns.get_output_format", return_value=(header_fmt, iter_fmt)) as mock_output,
             mock.patch("builtins.print") as mock_print,
         ):
+            self.lns.solver.ground.side_effect = lambda *_: mock_print.assert_called_with(
+                "iter: 2.0 | setup | ", flush=True
+            )
             self.lns.post_setup()
             mock_output.assert_called_once_with("", self.lns.options.time_limit, self.lns.options.max_steps)
             mock_print.assert_has_calls(
                 [
                     mock.call("header: time in s | step | cost"),
+                    mock.call("iter: 2.0 | setup | ", flush=True),
                     mock.call("iter: 5.5 | ground | ", flush=True),
                 ]
             )
-            self.assertEqual(mock_print.call_count, 2)
+            self.assertEqual(mock_print.call_count, 3)
         self.lns.solver.ground.assert_called_once_with([("base", [])], self.lns.options.context)
 
     def test_get_first_solution(self):
@@ -162,14 +148,11 @@ class TestLNS(TestCase):
         Test the get_first_solution method.
         """
         self.lns.solver = mock.Mock()
-        self.lns.init_solver_config = mock.Mock()
         self.lns.solver.solve.return_value = None
         prev_current_model = self.lns.current_model
         prev_best_model = self.lns.best_model
 
-        with mock.patch("fastlane.lns.update_time_limit") as mock_update_time_limit:
-            self.assertFalse(self.lns.get_first_solution())
-            mock_update_time_limit.assert_called_once_with(self.lns, self.lns.init_solver_config)
+        self.assertFalse(self.lns.get_first_solution())
 
         self.lns.solver.solve.assert_called_once_with(self.lns.init_solver_config, require_model=True)
         self.assertIsNone(self.lns.new_model)
@@ -180,14 +163,69 @@ class TestLNS(TestCase):
         new_model = mock.Mock()
         self.lns.solver.solve.return_value = new_model
 
-        with mock.patch("fastlane.lns.update_time_limit") as mock_update_time_limit:
-            self.assertTrue(self.lns.get_first_solution())
-            mock_update_time_limit.assert_called_once_with(self.lns, self.lns.init_solver_config)
+        self.assertTrue(self.lns.get_first_solution())
 
         self.lns.solver.solve.assert_called_once_with(self.lns.init_solver_config, require_model=True)
         self.assertIs(self.lns.new_model, new_model)
         self.assertIs(self.lns.current_model, new_model)
         self.assertIs(self.lns.best_model, new_model)
+
+    def test_initial_time_budgets(self):
+        """
+        Test initial time budget handling.
+        """
+        ground_msg = "Initial time limit reduced from %.3f to %.3f seconds to include grounding time."
+        overall_msg = "Initial time limit reduced from %s to %.3f seconds to fit into overall time limit."
+        # grounding takes 3.25s and 5.25s have elapsed when the first solve starts
+        for include, initial, overall, expected, logs in (
+            (False, 10, None, 10, []),
+            (False, 10, 8, 2.75, [(overall_msg, "10.000", 2.75)]),
+            (True, 10, None, 6.75, [(ground_msg, 10, 6.75)]),
+            (True, 10, 9, 3.75, [(ground_msg, 10, 6.75), (overall_msg, "6.750", 3.75)]),
+            (True, None, None, None, []),
+            (True, None, 8, 2.75, [(overall_msg, "None", 2.75)]),
+            (True, 3, None, 0, [(ground_msg, 3, 0)]),
+            (True, 3.5, None, 0.25, [(ground_msg, 3.5, 0.25)]),
+            (True, 10, 5, 0, [(ground_msg, 10, 6.75), (overall_msg, "6.750", 0)]),
+        ):
+            with self.subTest(include=include, initial=initial, overall=overall):
+                self.lns.options.init_time_limit_include_grounding = include
+                self.lns.options.init_time_limit = initial
+                self.lns.options.time_limit = overall
+                self.lns.solver = mock.Mock()
+                self.lns.logger = mock.Mock()
+                with mock.patch("fastlane.time.time", return_value=0.0):
+                    self.lns.pre_setup()
+                with (
+                    mock.patch("fastlane.lns.monotonic", side_effect=[100.0, 103.25]),
+                    mock.patch("fastlane.time.time", return_value=5.25),
+                    mock.patch("builtins.print"),
+                ):
+                    self.lns.post_setup()
+                    found = self.lns.get_first_solution()
+                limit_logs = [
+                    c.args for c in self.lns.logger.debug.call_args_list if c.args[0] in (ground_msg, overall_msg)
+                ]
+                self.assertEqual(limit_logs, logs)
+                if expected == 0:
+                    self.assertFalse(found)
+                    self.lns.solver.solve.assert_not_called()
+                else:
+                    self.assertTrue(found)
+                    config = self.lns.solver.solve.call_args.args[0]
+                    self.assertEqual(config.time_limit, expected)
+
+    def test_overall_limit_exhausted_before_search(self):
+        """
+        Test that a zero overall budget still reports grounding and exits before solving.
+        """
+        self.lns.options.time_limit = 0
+        self.lns.solver = mock.Mock()
+        with mock.patch("sys.stdout", new_callable=StringIO) as out:
+            self.lns._run()
+        self.assertIn("Time limit exhausted before initial search.", out.getvalue())
+        self.lns.solver.ground.assert_called_once()
+        self.lns.solver.solve.assert_not_called()
 
     def test_post_first_solution(self):
         """
@@ -278,7 +316,7 @@ class TestLNS(TestCase):
 
             mock_print.assert_has_calls(
                 [
-                    mock.call("Time limit (10 seconds) reached."),
+                    mock.call("Time limit (10.000 seconds) reached."),
                     mock.call("Maximum number of steps (3) reached."),
                 ]
             )
@@ -443,6 +481,27 @@ class TestLNS(TestCase):
         with self.assertRaises(RuntimeError):
             self.lns.options.fix = "unknown"
             self.lns.repair(fixed_atoms)
+
+    def test_repair_skips_exhausted_overall_budget(self):
+        """
+        Test that the repair method does not start if the overall budget is exhausted during setup.
+        """
+        self.lns.options.time_limit = 10
+        self.lns.lns_solver_config.time_limit = 5
+        self.lns.solver = mock.Mock()
+        self.lns.current_model = mock.Mock()
+        self.lns.stats = [{}]
+        with (
+            mock.patch.object(self.lns.timer, "remaining_time", return_value=0.0),
+            mock.patch("fastlane.lns.repair_heuristics") as repair_heuristics,
+            mock.patch("fastlane.lns.repair_assumptions") as repair_assumptions,
+            mock.patch.object(self.lns, "update_stats") as update_stats,
+        ):
+            self.assertIsNone(self.lns.repair(set()))
+            self.assertEqual(self.lns.lns_solver_config.time_limit, 0)
+            repair_heuristics.assert_not_called()
+            repair_assumptions.assert_not_called()
+            update_stats.assert_called_once_with(None)
 
     def test_post_repair(self):
         """

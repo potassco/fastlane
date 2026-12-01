@@ -350,6 +350,8 @@ class TestSearchOperator(TestCase):
         Test the _validate method of the SearchOperator class.
         """
         self.assertEqual(self.search_operator._validate("cutoff", 5), 5)
+        self.search_operator["time_limit"] = 0.125
+        self.assertEqual(self.search_operator["time_limit"], 0.125)
         self.assertEqual(self.search_operator._validate("solve_limit", "umax"), "umax")
 
         with self.assertRaises(TypeError):

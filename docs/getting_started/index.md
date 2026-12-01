@@ -74,6 +74,9 @@ The same search can be performed through the command line as follows:
 fastlane --seed=42 --time-limit=60 ./examples/golf.lp
 ```
 
+Command-line time limits and cutoffs use integer seconds. Internal calculations
+retain fractional seconds, and displayed time limits use three decimal places.
+
 When no filenames are provided, the CLI reads piped or redirected standard input.
 Use `-` to select standard input explicitly, including alongside named files:
 
