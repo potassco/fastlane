@@ -7,9 +7,11 @@ import random
 from clingo.symbol import Symbol, SymbolType
 
 from fastlane import Model
-from fastlane.parsers.config_parser import ConfigParser
-from fastlane.utils.logger import DEBUG_EXTRA, LNSLogger
+from fastlane.parsers.model_parser import ModelParser
+from fastlane.utils.logger import DEBUG_EXTRA, getLogger
 from fastlane.utils.types import ActiveConfig, DestroyOperator, DestructionSpec, ProjectOperator
+
+logger = getLogger("LNS")
 
 
 # unused default destruction method, can be used for testing
@@ -38,23 +40,22 @@ def format_atoms(atoms: set[Symbol]) -> str:
     return " ".join([str(atom) for atom in sorted(atoms)])
 
 
-def _project(model: Model, project_operators: list[ProjectOperator], logger: LNSLogger) -> set[Symbol]:
+def _project(model: Model, project_operators: list[ProjectOperator]) -> set[Symbol]:
     """
     Project atoms based on the runtime configuration.
 
     :param model: Model containing the atoms.
     :param project_operators: List of project operators.
-    :param logger: Logger for debugging.
     :return: Set of projected atoms
     """
     projected_atoms: set[Symbol] = set()
 
     for project_operator in project_operators:
-        projected_atoms.update(ConfigParser.get_projected_atoms(model, project_operator.name))
+        projected_atoms.update(ModelParser.get_projected_atoms(model, project_operator.name))
+        logger.debug("%d atoms projected by operator '%s':", len(projected_atoms), project_operator.name)
 
-    logger.debug(f"{len(projected_atoms)} projected atoms:")
     if logger.isEnabledFor(DEBUG_EXTRA):  # nocoverage
-        logger.debug_extra(f"{len(projected_atoms)} projected atoms: {format_atoms(projected_atoms)}")
+        logger.debug_extra("%d projected atoms: %s", len(projected_atoms), format_atoms(projected_atoms))
 
     return projected_atoms
 
@@ -80,7 +81,7 @@ def _destroy_atoms_if_term_selected(
         num_selected_terms = round(len(candidate_terms) * value / 100)
     else:  # n, "auto" should not be present here
         num_selected_terms = min(len(candidate_terms), value)
-    selected_terms = random.sample(sorted(candidate_terms), num_selected_terms)
+    selected_terms = set(random.sample(sorted(candidate_terms), num_selected_terms))
     for pair in atom_term_pairs:
         if pair["term"] in selected_terms:
             destroyed_atoms.add(pair["atom"])
@@ -107,7 +108,7 @@ def _destroy_atoms_if_all_args_selected(
         return term.type == SymbolType.Function and not term.name
 
     candidate_args: list[set[Symbol]] = [set() for _ in range(len(percents_or_numbers))]
-    selected_args: list[list[Symbol]] = []
+    selected_args: list[set[Symbol]] = []
 
     for pair in atom_term_pairs:
         if _is_tuple(pair["term"]) and len(pair["term"].arguments) == len(percents_or_numbers):
@@ -121,7 +122,7 @@ def _destroy_atoms_if_all_args_selected(
             num_selected_args = round(len(candidate_args[i]) * value / 100)
         else:  # n, "auto" should not be present here
             num_selected_args = min(len(candidate_args[i]), value)
-        selected_args.append(random.sample(sorted(candidate_args[i]), num_selected_args))
+        selected_args.append(set(random.sample(sorted(candidate_args[i]), num_selected_args)))
     for pair in atom_term_pairs:
         if _is_tuple(pair["term"]) and len(pair["term"].arguments) == len(percents_or_numbers):
             all_args_selected = all(arg in selected_args[i] for i, arg in enumerate(pair["term"].arguments))
@@ -135,7 +136,6 @@ def _destroy(
     model: Model,
     destroy_operators: list[DestroyOperator],
     projected_atoms: set[Symbol],
-    logger: LNSLogger,
 ) -> set[Symbol]:
     """
     Destroy a subset of atoms according to the runtime configuration.
@@ -147,35 +147,42 @@ def _destroy(
     """
     destroyed_atoms: set[Symbol] = set()
     for destroy_operator in destroy_operators:
-        atom_term_pairs = ConfigParser.get_atom_term_pairs(model, projected_atoms, destroy_operator.name)
+        atom_term_pairs = ModelParser.get_atom_term_pairs(model, projected_atoms, destroy_operator.name)
         if len(destroy_operator) == 1:
             destroyed_atoms.update(_destroy_atoms_if_term_selected(atom_term_pairs, destroy_operator.get_first_spec()))
         else:
             destroyed_atoms.update(
                 _destroy_atoms_if_all_args_selected(atom_term_pairs, destroy_operator.get_all_specs())
             )
-
-    logger.debug(f"{len(destroyed_atoms)} destroyed atoms:")
+        logger.debug("%d atoms destroyed by operator '%s':", len(destroyed_atoms), destroy_operator.name)
     if logger.isEnabledFor(DEBUG_EXTRA):  # nocoverage
-        logger.debug_extra(f"{format_atoms(destroyed_atoms)}")
+        logger.debug_extra("%s", format_atoms(destroyed_atoms))
 
     prioritized_atoms = projected_atoms - destroyed_atoms
 
-    logger.debug(f"{len(prioritized_atoms)} prioritized atoms:")
+    logger.debug("%d prioritized atoms:", len(prioritized_atoms))
     if logger.isEnabledFor(DEBUG_EXTRA):  # nocoverage
-        logger.debug_extra(f"{format_atoms(prioritized_atoms)}")
+        logger.debug_extra("%s", format_atoms(prioritized_atoms))
 
     return prioritized_atoms
 
 
-def destroy_config(model: Model, config: ActiveConfig, logger: LNSLogger) -> set[Symbol]:
+def destroy_config(model: Model, config: ActiveConfig) -> set[Symbol]:
     """
     Destroy portion of atoms as defined by LNS configuration.
 
     :param model: Model containing the atoms.
     :param config: Active configuration.
-    :param logger: Logger instance.
     :return: Set of non destroyed atoms
     """
-    projected = _project(model, config["project_operators"], logger)
-    return _destroy(model, config["destroy_operators"], projected, logger)
+    projected = _project(model, config["project_operators"])
+    fixed_atoms = _destroy(model, config["destroy_operators"], projected)
+    projected_count = len(projected)
+    destroyed_percent = (projected_count - len(fixed_atoms)) / projected_count * 100 if projected_count else 0.0
+    logger.info(
+        "%s/%s projected atoms fixed (%.2f%% destroyed)",
+        len(fixed_atoms),
+        projected_count,
+        destroyed_percent,
+    )
+    return fixed_atoms

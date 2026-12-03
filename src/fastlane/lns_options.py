@@ -5,7 +5,6 @@ Class containing all LNS options and their default values, as well as methods fo
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from logging import Logger
 from typing import Any, ClassVar, Optional, TypeVar
 
 from clingo import Symbol
@@ -61,6 +60,7 @@ class LNSOptions:
         configurations in each iteration.
 
     :param init_time_limit: Time limit for the initial solve call in seconds.
+    :param init_time_limit_include_grounding: Include grounding time in the initial time budget.
     :param init_solve_limit: Stop initial solve call after this many conflicts
         and restarts, None or "umax,umax" for no limit.
     :param init_cutoff: Time limit to find new model during initial solving.
@@ -110,7 +110,7 @@ class LNSOptions:
     solver: Solver = field(default_factory=ClingoSolver)
     seed: Optional[int] = None
     # time limit for entire program
-    time_limit: Optional[int] = None
+    time_limit: Optional[float] = None
     max_steps: Optional[int] = None
 
     status_interval: int = 50
@@ -133,10 +133,11 @@ class LNSOptions:
 
     # init solver configuration
     # time limit for initial solution
-    init_time_limit: Optional[int] = 10
+    init_time_limit: Optional[float] = 10
+    init_time_limit_include_grounding: bool = False
     init_solve_limit: Optional[str] = None
     # time limit to find new model during initial solving
-    init_cutoff: Optional[int] = None
+    init_cutoff: Optional[float] = None
 
     init_configuration: Optional[str] = None
     init_opt_strategy: Optional[str] = None
@@ -159,10 +160,10 @@ class LNSOptions:
 
     # lns solver configuration
     # time limit for solver in each LNS step
-    lns_time_limit: Optional[int] = 5
+    lns_time_limit: Optional[float] = 5
     lns_solve_limit: Optional[str] = None
     # time limit to find new model during lns solving
-    lns_cutoff: Optional[int] = None
+    lns_cutoff: Optional[float] = None
 
     lns_time_limit_increase_rate: int = 0
     lns_solve_limit_increase_rate: int = 0
@@ -173,7 +174,7 @@ class LNSOptions:
     lns_opt_strategy: Optional[str] = None
     lns_opt_heuristic: Optional[str] = None
     lns_restart_on_model: Optional[bool] = None
-    lns_heuristic: Optional[str] = "Domain"
+    lns_heuristic: Optional[str] = None
     # lns_opt_mode default has to be set manually in parser
     lns_opt_mode: dict[str, Optional[str]] = field(default_factory=lambda: {"mode": None, "nf": None, "modifier": None})
 
@@ -194,6 +195,7 @@ class LNSOptions:
             "lns_time_limit": None,
             "lns_solve_limit": "2500000,5000",
             "fix": "heuristics",
+            "lns_heuristic": "Domain",
         },
         "alns": {
             "description": "ALNS using assumptions and an adaptive strategy. Config encoding is required!",
@@ -212,11 +214,13 @@ class LNSOptions:
                 f"{' '*(len('alnps')+2)}Config encoding is required!"
             ),
             "destruction": ("declarative", 0),
+            "init_time_limit": None,
             "init_cutoff": 10,
             "lns_cutoff": 5,
             "lns_cutoff_threshold": 2,
             "lns_cutoff_increase_rate": 5,
             "fix": "heuristics",
+            "lns_heuristic": "Domain",
             "default_adaptive_strategy_name": "roulette",
             "lex_weight": 1000,
             "learning_rate": 0.5,
@@ -282,12 +286,12 @@ class LNSOptions:
         return ["roulette", "static"]
 
     # name -> strat object, init strat with params later (setup())
-    def build_adaptive_strategy(self, strategy_name: str, logger: Logger) -> AdaptiveStrategy:
+    def build_adaptive_strategy(self, strategy_name: str) -> AdaptiveStrategy:
         """
         Build adaptive strategy instance from selected strategy name.
         """
         if strategy_name == "roulette":
-            return RouletteWheelStrategy(logger, self.learning_rate, self.lex_weight, self.auto_converter)
+            return RouletteWheelStrategy(self.learning_rate, self.lex_weight, self.auto_converter)
         if strategy_name == "static":
             return StaticStrategy(self.auto_converter)
         raise ValueError(

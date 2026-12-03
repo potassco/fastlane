@@ -4,6 +4,13 @@ A modifiable large neighborhood search framework.
 
 import math
 import random
+import signal
+import socket
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
+from time import monotonic
+from types import FrameType
 from typing import Any, Optional
 
 from clingo import Symbol
@@ -25,7 +32,7 @@ from fastlane.lib.components.utils import (
     update_time_limit,
 )
 from fastlane.lns_options import LNSOptions
-from fastlane.parsers.config_parser import ConfigParser
+from fastlane.parsers.model_parser import ModelParser
 from fastlane.utils.logger import LNSLogger, setup_logger
 from fastlane.utils.types import ActiveConfig, ConfigCatalog
 
@@ -45,7 +52,6 @@ class LNS:
     :ivar stats: List of statistics dictionaries.
     :ivar _config_catalog: Parsed config catalog.
     :ivar _active_config: Active config for the current iteration.
-    :ivar prev_fixed_atoms: Set of previously fixed atoms.
     :ivar _is_variable: Indicates if the problem is variable.
     :ivar _adaptive_strategy: Adaptive strategy object.
     :ivar init_solver_config: Initial solver configuration.
@@ -73,6 +79,7 @@ class LNS:
         self.logger: LNSLogger = setup_logger("LNS", self.options.log_level)
 
         self.files: list[str] = files
+        self.interrupted = False
 
         # step/iteration counter
         self.step_c: int = 0
@@ -88,8 +95,6 @@ class LNS:
         self._config_catalog: ConfigCatalog = {}
         # selected config specification for current iteration
         self._active_config: ActiveConfig = {}
-
-        self.prev_fixed_atoms: set[Symbol] = set()
 
         self._is_variable: bool = False
         self._adaptive_strategy: AdaptiveStrategy = StaticStrategy()
@@ -134,13 +139,6 @@ class LNS:
         self.init_solver_config = self.options.get_init_solver_configuration()
         self.lns_solver_config = self.options.get_lns_solver_configuration()
 
-        # set time limit if no solve time limit given or larger than overall time limit
-        init_tl = self.init_solver_config.time_limit
-        tl = self.options.time_limit
-        if tl is not None:
-            if init_tl is None or init_tl > tl:
-                self.init_solver_config.time_limit = tl
-
         # warn about optimality if heuristics are disabled or strict lns-opt-mode
         if self.options.fix == "assumptions":  # nocoverage
             self.logger.warning("Optimality cannot be proven when using assumptions (i.e. heuristics disabled)")
@@ -181,7 +179,23 @@ class LNS:
         """
         Ground the base ASP program.
         """
+        header, self._iter_format = get_output_format("", self.options.time_limit, self.options.max_steps)
+        print(header.format("time in s", "step", "cost"))
+        print(self._iter_format.format(self.timer.get_elapsed_time(), "setup", ""), flush=True)
+
+        start = monotonic()
         self.solver.ground([("base", [])], self.options.context)
+        grounding_time = monotonic() - start
+        init_tl = self.init_solver_config.time_limit
+        if self.options.init_time_limit_include_grounding and init_tl is not None:
+            self.init_solver_config.time_limit = max(0.0, init_tl - grounding_time)
+            self.logger.debug("grounding time: %.3f seconds", grounding_time)
+            self.logger.debug(
+                "Initial time limit reduced from %.3f to %.3f seconds to include grounding time.",
+                init_tl,
+                self.init_solver_config.time_limit,
+            )
+        print(self._iter_format.format(self.timer.get_elapsed_time(), "ground", ""), flush=True)
 
     def get_first_solution(self) -> bool:
         """
@@ -189,7 +203,20 @@ class LNS:
 
         :return: Whether a solution was found or not
         """
-        update_time_limit(self, self.init_solver_config)
+        if self.options.time_limit is not None:
+            remaining = self.timer.remaining_time()
+            init_tl = self.init_solver_config.time_limit
+            if init_tl is None or remaining < init_tl:
+                self.init_solver_config.time_limit = remaining
+                self.logger.debug("elapsed time: %.3f seconds", self.timer.get_elapsed_time())
+                self.logger.debug(
+                    "Initial time limit reduced from %s to %.3f seconds to fit into overall time limit.",
+                    f"{init_tl:.3f}" if init_tl is not None else "None",
+                    remaining,
+                )
+        if self.init_solver_config.time_limit == 0:
+            self.new_model = None
+            return False
         self.new_model = self.solver.solve(self.init_solver_config, require_model=True)
         if self.new_model is None:
             return False
@@ -202,11 +229,9 @@ class LNS:
         Get LNS configuration catalog and prepare heuristics if needed.
         """
         if not self.solver.finished:
-            self._config_catalog = ConfigParser.parse_lns_config(self)
+            self._config_catalog = ModelParser.parse_lns_config(self)
 
-            self._adaptive_strategy = self.options.build_adaptive_strategy(
-                self._config_catalog["strategy"], self.logger
-            )
+            self._adaptive_strategy = self.options.build_adaptive_strategy(self._config_catalog["strategy"])
             self._active_config = self._adaptive_strategy.get_initial_config(self._config_catalog, self.current_model)
 
             # heuristics
@@ -215,11 +240,10 @@ class LNS:
                 self.logger.debug("Adding heuristics:\n%s", heuristics)
                 self.solver.add("heuristic", ["t"], heuristics)
 
-        # prepare output format and print header
-        header, self._iter_format = get_output_format(
+        # update iter format
+        _, self._iter_format = get_output_format(
             self.best_model.get_cost_str(), self.options.time_limit, self.options.max_steps
         )
-        print(header.format("time in s", "step", "cost"))
         print(
             self._iter_format.format(
                 self.timer.get_elapsed_time(),
@@ -243,7 +267,7 @@ class LNS:
         stop = False
         if self.options.time_limit is not None:
             if self.timer.is_ringing:
-                print(f"Time limit ({self.options.time_limit} seconds) reached.")
+                print(f"Time limit ({self.options.time_limit:.3f} seconds) reached.")
                 stop = True
 
         if self.options.max_steps is not None:
@@ -279,12 +303,17 @@ class LNS:
 
         :return: Fixed (not destroyed) atoms.
         """
-        return destroy_config(self.current_model, self._active_config, self.logger)
+        return destroy_config(self.current_model, self._active_config)
 
     def _prepare_lns_solver_config(self) -> None:
         """
         Prepare LNS solver configuration for the next repair step.
         """
+
+        for search_operator in self._active_config.get("search_operators", []):
+            for key, value in search_operator.items():
+                setattr(self.lns_solver_config, key, value)
+
         lns_opt_mode = self.options.lns_opt_mode
         if lns_opt_mode["mode"] is not None:
             kwargs = {}
@@ -341,9 +370,11 @@ class LNS:
         :return: Repaired model.
         """
         self._prepare_lns_solver_config()
-
+        # time budget used up, cannot repair
+        if self.options.time_limit is not None and self.lns_solver_config.time_limit == 0:
+            new_model = None
         # heuristics
-        if self.options.fix == "heuristics":
+        elif self.options.fix == "heuristics":
             self.logger.debug("repair using heuristics")
             fixed_atoms_heuristics = get_fixed_atoms_heuristics(
                 self._active_config, self.current_model, fixed_atoms, self.step_c
@@ -352,11 +383,8 @@ class LNS:
                 solver=self.solver,
                 solver_config=self.lns_solver_config,
                 fixed_atoms_heuristics=fixed_atoms_heuristics,
-                prev_fixed_atoms_heuristics=self.prev_fixed_atoms,
                 step=self.step_c,
-                logger=self.logger,
             )
-            self.prev_fixed_atoms = fixed_atoms_heuristics.copy()
         # assumptions
         elif self.options.fix == "assumptions":
             self.logger.debug("repair using assumptions")
@@ -484,6 +512,8 @@ class LNS:
         """
         Print the result of the LNS process.
         """
+        if self.interrupted:
+            print("INTERRUPTED")
         print(LINE)
         print("Result")
         print(LINE)
@@ -494,10 +524,84 @@ class LNS:
         print(f"Overall time: {self.timer.get_elapsed_time():.3f}s")
         print(LINE)
 
-    # pylint: disable=too-many-statements
+    def _signal_relay(self, reader: socket.socket, stop: threading.Event) -> None:
+        """
+        Immediately interrupt the solver on an OS signal, without polling.
+
+        Clingo's blocking solve only returns control to Python once it finishes, so the
+        Python-level signal handler below would otherwise not run until then. This loop
+        reacts to the low-level signal wakeup (relayed through the socket pair by
+        ``signal.set_wakeup_fd``) as soon as it happens, on both Windows and Unix.
+
+        :param reader: Read end of the wakeup socket pair.
+        :param stop: Event used to end the loop during cleanup.
+        """
+        while reader.recv(4096) and not stop.is_set():
+            self.solver.control.interrupt()
+
+    @contextmanager
+    def _preserve_signals(self) -> Generator[None, None, None]:
+        """
+        Set signal handlers while preserving the previous ones. Restore them on exit.
+        """
+
+        def handle_signal(sig: int, _: Optional[FrameType]) -> None:
+            # second signal of the same kind forces termination
+            signal.signal(sig, signal.SIG_DFL)
+            self.interrupted = True
+            if not self.solver.request_stop():
+                raise KeyboardInterrupt
+
+        previous_handlers = {}
+        reader, writer = socket.socketpair()
+        writer.setblocking(False)
+        stop_relay = threading.Event()
+        relay = threading.Thread(target=self._signal_relay, args=(reader, stop_relay))
+        previous_fd: Optional[int] = None
+        try:
+            previous_fd = signal.set_wakeup_fd(writer.fileno(), warn_on_full_buffer=False)
+            if previous_fd != -1:
+                raise RuntimeError("Cannot install signal handling while another signal wakeup fd is installed")
+            relay.start()
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                previous = signal.getsignal(sig)
+                if previous is not None:
+                    previous_handlers[sig] = previous
+                    signal.signal(sig, handle_signal)
+            yield
+        finally:
+            for sig, previous in previous_handlers.items():
+                if signal.getsignal(sig) != previous:
+                    signal.signal(sig, previous)
+            if previous_fd is not None:
+                signal.set_wakeup_fd(previous_fd)
+            stop_relay.set()
+            if relay.is_alive():
+                try:
+                    writer.send(b"\0")
+                except OSError:
+                    pass  # The socket may already be unusable; stop_relay still ends the loop.
+                relay.join()
+            reader.close()
+            writer.close()
+
     def main(self) -> None:
         """
         Run Large-Neighbourhood Search according to set parameters.
+        """
+        with self._preserve_signals():
+            try:
+                self._run()
+            except KeyboardInterrupt:
+                self.interrupted = True
+            self.print_result()
+            if self.interrupted:
+                raise SystemExit
+
+    # pylint: disable=too-many-statements
+    def _run(self) -> None:
+        """
+        Run the search, leaving final reporting to the caller.
         """
         # c, b, n: current, best, new model
         # pre_setup()
@@ -541,6 +645,11 @@ class LNS:
         self.logger.debug(LINE)
         self.logger.debug("# get first solution")
         if not self.get_first_solution():
+            if self.interrupted:
+                return
+            if self.init_solver_config.time_limit == 0:
+                print("Time limit exhausted before initial search.")
+                return
             self.logger.error("First solution could not be obtained")
             raise SystemExit
 
@@ -564,11 +673,6 @@ class LNS:
 
             self.logger.debug(LINE)
             self.logger.debug("# repair")
-            self.logger.info(
-                "repair with %s fixed atoms (%.2f%% destroyed)",
-                len(fixed_atoms),
-                (len(self.current_model.shown) - len(fixed_atoms)) / len(self.current_model.shown) * 100,
-            )
             self.new_model = self.repair(fixed_atoms)
 
             self.logger.debug(LINE)
@@ -592,5 +696,3 @@ class LNS:
             self.logger.debug(LINE)
             self.logger.debug("# pre_next_iteration")
             self.pre_next_iteration()
-
-        self.print_result()

@@ -81,6 +81,7 @@ class Timer:
     :ivar _ringing: Indicates if the timer is ringing (time limit reached).
     :ivar _start_time: The time when the timer was started.
     :ivar _time_limit: The time limit in seconds (None for no limit).
+    :ivar _armed: Whether the time limit is actively being checked.
     """
 
     def __init__(self) -> None:
@@ -90,19 +91,23 @@ class Timer:
         self._started: bool = False
         self._ringing: bool = False
         self._start_time: float = 0.0
-        self._time_limit: Optional[int] = None
+        self._time_limit: Optional[float] = None
+        self._armed: bool = True
 
-    def start(self, time_limit: Optional[int]) -> None:
+    def start(self, time_limit: Optional[float], *, armed: bool = True) -> None:
         """
         Start the timer with a specified time limit.
         None for no time limit.
 
         :param time_limit: Time limit in seconds.
+        :param armed: Whether the time limit should be checked immediately. If False,
+            the timer never rings until restarted (e.g. once a first model is found).
         """
         self._started = True
         self._ringing = False
         self._start_time = time.time()
         self._time_limit = time_limit
+        self._armed = armed
 
     def reset(self) -> None:
         """
@@ -114,12 +119,12 @@ class Timer:
 
     def restart(self) -> None:
         """
-        Restart the timer with the same time limit.
+        Restart the timer with the same time limit, armed.
         """
         self.reset()
         self.start(self._time_limit)
 
-    def remaining_time(self) -> int:
+    def remaining_time(self) -> float:
         """
         Get the remaining time before the timer rings.
 
@@ -127,8 +132,7 @@ class Timer:
         """
         if self._time_limit is None:
             return -1
-        elapsed_time = int(time.time() - self._start_time)
-        return max(0, self._time_limit - elapsed_time)
+        return max(0.0, self._time_limit - (time.time() - self._start_time))
 
     def get_elapsed_time(self) -> float:
         """
@@ -145,7 +149,7 @@ class Timer:
         """
         Check if the timer is ringing (i.e., if the time limit has been reached).
         """
-        if self._time_limit is None:
+        if self._time_limit is None or not self._armed:
             return False
         if self._started and not self._ringing:
             elapsed_time = time.time() - self._start_time

@@ -8,12 +8,14 @@ import math
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
 from fastlane import Timer
+from fastlane.utils.logger import getLogger
 
 if TYPE_CHECKING:
     from fastlane.interfaces.solver import SolverConfig  # nocoverage
     from fastlane.lns import LNS  # nocoverage
 
 UINT_MAX = 4294967295
+logger = getLogger("LNS")
 
 
 def calculate_variability(list1: set[Any], list2: set[Any]) -> float:
@@ -55,14 +57,14 @@ def update_time_limit(lns_object: "LNS", solver_config: "SolverConfig") -> None:
     """
     if lns_object.options.time_limit is not None:
         solver_tl = solver_config.time_limit
-        remaining_time = lns_object.timer.remaining_time()  # return float, cast to int (maybe in solver)
+        remaining_time = lns_object.timer.remaining_time()
         if solver_tl is None:
             solver_config.time_limit = remaining_time
-        elif 0 < remaining_time < solver_tl:
+        elif remaining_time < solver_tl:
             solver_config.time_limit = remaining_time
-            lns_object.logger.debug("elapsed time: %d seconds", lns_object.timer.get_elapsed_time())
-            lns_object.logger.debug(
-                "Time limit for solver reduced to %d seconds to fit into overall time limit.",
+            logger.debug("elapsed time: %.3f seconds", lns_object.timer.get_elapsed_time())
+            logger.debug(
+                "Time limit for solver reduced to %.3f seconds to fit into overall time limit.",
                 solver_config.time_limit,
             )
 
@@ -91,7 +93,9 @@ def increase_solve_limit(current_solve_limit: str, increase_rate: float) -> str:
     return ",".join(increased_solve_limit)
 
 
-def increase_time_limit(timer: Timer, time_limit: Optional[int], solver_time_limit: int, increase_rate: float) -> int:
+def increase_time_limit(
+    timer: Timer, time_limit: Optional[float], solver_time_limit: float, increase_rate: float
+) -> float:
     """
     Increase time limit by a percentage.
 
@@ -108,18 +112,18 @@ def increase_time_limit(timer: Timer, time_limit: Optional[int], solver_time_lim
         if timer.remaining_time() < solver_time_limit:
             return solver_time_limit
     current_time_limit = solver_time_limit
-    return math.ceil(current_time_limit * increase_rate / 100 + current_time_limit)
+    return current_time_limit * increase_rate / 100 + current_time_limit
 
 
 def increase_cutoff(
     *,
-    current_cutoff: int,
+    current_cutoff: float,
     cutoff_threshold: Optional[int],
     increase_rate: int,
     timer: Timer,
-    time_limit: Optional[int],
+    time_limit: Optional[float],
     latest_stats: dict[str, Any],
-) -> int:
+) -> float:
     """
     Update the solver's cutoff for the next iteration.
 
@@ -142,5 +146,5 @@ def increase_cutoff(
         and latest_stats.get("no_improvement_cutoff_count", 0) != 0
         and latest_stats.get("no_improvement_cutoff_count", 0) % cutoff_threshold == 0
     ):
-        return math.ceil(current_cutoff * increase_rate / 100 + current_cutoff)
+        return current_cutoff * increase_rate / 100 + current_cutoff
     return current_cutoff

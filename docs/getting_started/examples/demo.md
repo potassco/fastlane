@@ -22,7 +22,7 @@ def main():
             "max_steps": 100,
         }
     lns = LNS(files, classic_lns)
-    
+
     # LNPS
     files = ["./examples/golf_demo.lp"]
     lnps = {

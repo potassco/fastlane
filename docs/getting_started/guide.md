@@ -41,9 +41,30 @@ correlated atoms are subject to destruction. Destroy operators only affect proje
 - week_auto: automatically destroy a percentage of weeks and their corresponding projected `plays/3` atoms
 
 The prioritize operator in the next lines is only relevant when using `--fix=heuristics` and specifies how fixed (not destroyed) atoms should be prioritized in their respective `#heuristic` statements.
+
+`_search_param/2` can be used to define search operators which can influence solver parameters.
+Currently supported parameters include:
+
+- integers:
+  - time-limit
+  - cutoff
+- string:
+  - solve-limit
+  - configuration
+  - opt-strategy
+  - opt-heuristic
+  - restart-on-model
+  - heuristic
+
+To set multiple parameters for a single operator, simply use the same name.
+The usage of search parameters, disables features such as automatic increases for time-limit,
+solve-limit and cutoff.
+
 The following lines define three configurations using the previously defined operators.
+For each configuration one or more project, destroy and search operators can be defined.
+Search parameters are optional.
 Finally, the `_strategy` atoms selects the strategy to be used, in this case `RouletteWheelStrategy`,
-and adds the configurations to the portfolio. 
+and adds the configurations to the portfolio.
 
 ```
 % _project_op(name, signature).
@@ -52,7 +73,7 @@ _project(plays_3, plays(P,W,G)) :- plays(P,W,G).
 
 % _destroy_op(name, [auto,p(),n(),(p(),n(),...)]).
 _destroy_op((random,N), p(N)) :- N=(10;20).
-_destroy((random,(10;20)), plays(P,W,G), (P,W,G)) :- plays(P,W,G).
+_destroy((random,N), plays(P,W,G), (P,W,G)) :- plays(P,W,G), N=(10;20).
 _destroy_op("week_auto", auto).
 _destroy("week_auto", plays(P,W,G), W) :- plays(P,W,G).
 
@@ -60,12 +81,18 @@ _destroy("week_auto", plays(P,W,G), W) :- plays(P,W,G).
 _prioritize_op("1_true", 1, true).
 _prioritize("1_true", plays(P,W,G)) :- plays(P,W,G).
 
-% _config(name, project_op, destroy_op, prioritize_op).
-_config("Random10", "plays_3", (random,10), "1_true").
-_config("Random20", "plays_3", (random,20), "1_true").
-_config("Week_auto", "plays_3", "week_auto", "1_true").
+% _search_param(name, (option, value))
+_search_param("cutoff-1s", ("cutoff", 1)).
+_search_param("tweety", ("configuration", "tweety")).
+_search_param("cutoff-3s", ("cutoff", 3)).
+_search_param("cutoff-3s", ("configuration", "auto")).
 
-% _strategy(strategy_name, config_name).
+% _config(name, project_op, destroy_op, prioritize_op[, search_param]).
+_config("Random10", "plays_3", (random,10), "1_true", "cutoff-3s").
+_config("Random20", "plays_3", (random,20), "1_true").
+_config("Week_auto", "plays_3", "week_auto", "1_true", ("cutoff-1s";"tweety")).
+
+_strategy("roulette", C) :- _config(C, _, _, _, _).
 _strategy("roulette", C) :- _config(C, _, _, _).
 ```
 
@@ -94,7 +121,9 @@ We can configure the search by providing additional parameters or provide a new
 `LNSOptions` object during initialization.
 
 !!! note
-    You can interrupt the framework at any time using `Ctrl+C`.
+    Press `Ctrl+C` once to stop the search and print the best result available.
+    If shutdown is stuck, press `Ctrl+C` again to terminate without waiting for
+    cleanup or the final output.
 
     The seed can only influence the search to a certain degree but not
     guarantee reproducibility, due to different timings and interrupts. For example, if
@@ -168,7 +197,7 @@ to dynamically choose the most optimal destruction rate.
 
     ```python
     from fastlane.lns import LNS
-    
+
     lns = LNS(
         ["./examples/golf_demo.lp"],
         {
@@ -198,7 +227,7 @@ Lets use ALNPS as an example and enable the debug output to see how configs are 
 and the weights updated:
 
 === "CLI"
-    
+
     ```bash
     fastlane --preset=alnps --seed=42 --init-time-limit=2 --lns-time-limit=2 --log-level=debug ./examples/golf_demo.lp ./examples/golf_config.lp
     ```
@@ -207,7 +236,7 @@ and the weights updated:
 
     ```python
     from fastlane.lns import LNS
-    
+
     lns = LNS(
         ["./examples/golf_demo.lp", "./examples/golf_config.lp"],
         {

@@ -111,6 +111,7 @@ class TestTimer(TestCase):
         self.assertFalse(timer._ringing)
         self.assertEqual(timer._start_time, 0)
         self.assertIsNone(timer._time_limit)
+        self.assertTrue(timer._armed)
 
     def test_start(self):
         """
@@ -122,6 +123,16 @@ class TestTimer(TestCase):
         self.assertFalse(timer.is_ringing)
         self.assertIsNotNone(timer._start_time)
         self.assertEqual(timer._time_limit, 10)
+        self.assertTrue(timer._armed)
+
+    def test_start_unarmed(self):
+        """
+        Test that an unarmed timer never rings, even past its time limit.
+        """
+        timer = Timer()
+        with mock.patch("fastlane.time.time", side_effect=[300.0, 301.0]):
+            timer.start(0, armed=False)
+            self.assertFalse(timer.is_ringing)
 
     def test_reset(self):
         """
@@ -153,9 +164,10 @@ class TestTimer(TestCase):
         Test remaining_time method.
         """
         timer = Timer()
-        with mock.patch("fastlane.time.time", side_effect=[100.0, 100.2, 101.2]):
-            timer.start(1)
-            self.assertEqual(timer.remaining_time(), 1)
+        with mock.patch("fastlane.time.time", side_effect=[100.0, 100.2, 101.2, 102.2]):
+            timer.start(2)
+            self.assertAlmostEqual(timer.remaining_time(), 1.8)
+            self.assertAlmostEqual(timer.remaining_time(), 0.8)
             self.assertEqual(timer.remaining_time(), 0)
 
         timer.reset()
@@ -179,7 +191,19 @@ class TestTimer(TestCase):
         Test is_ringing property.
         """
         timer = Timer()
+        self.assertFalse(timer.is_ringing)
         with mock.patch("fastlane.time.time", side_effect=[300.0, 300.4, 301.0]):
             timer.start(1)
             self.assertFalse(timer.is_ringing)
+            self.assertTrue(timer.is_ringing)
+
+    def test_restart_rearms_an_unarmed_timer(self):
+        """
+        Test that restart() always re-arms, even if the timer started unarmed.
+        """
+        timer = Timer()
+        with mock.patch("fastlane.time.time", side_effect=[300.0, 300.0, 301.0]):
+            timer.start(0, armed=False)
+            self.assertFalse(timer.is_ringing)
+            timer.restart()
             self.assertTrue(timer.is_ringing)

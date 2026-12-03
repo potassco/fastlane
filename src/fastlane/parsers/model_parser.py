@@ -1,7 +1,8 @@
 """
-Parser for LNS configuration inside ASP encodings.
+Parser for ASP models.
 """
 
+from itertools import chain
 from typing import TYPE_CHECKING, Optional
 from weakref import WeakKeyDictionary
 
@@ -9,17 +10,19 @@ from clingo.symbol import Symbol, SymbolType, Tuple_
 
 from fastlane import Model
 from fastlane.interfaces.solver import Solver
-from fastlane.utils.logger import LNSLogger
-from fastlane.utils.types import ConfigCatalog, DestroyOperator, PrioritizeOperator, ProjectOperator
+from fastlane.utils.logger import getLogger
+from fastlane.utils.types import ConfigCatalog, DestroyOperator, PrioritizeOperator, ProjectOperator, SearchOperator
 
 if TYPE_CHECKING:
     from fastlane.lns import LNS  # nocoverage
 
 
-class ConfigParser:
+class ModelParser:
     """
-    Parser for extracting and validating configuration from model.
+    Model parser.
     """
+
+    logger = getLogger("LNS.ModelParser")
 
     _op_specs_cache: WeakKeyDictionary[Model, dict[str, set[Symbol]]] = WeakKeyDictionary()
     _projected_atoms_cache: WeakKeyDictionary[Model, dict[str, set[Symbol]]] = WeakKeyDictionary()
@@ -71,9 +74,7 @@ class ConfigParser:
     #     return project_operators, projected_signatures
 
     @classmethod
-    def _parse_project_operator(
-        cls, solver: Solver, declarative: bool, logger: LNSLogger
-    ) -> dict[str, ProjectOperator]:
+    def _parse_project_operator(cls, solver: Solver, declarative: bool) -> dict[str, ProjectOperator]:
         """
         Extract and validate project operators from atoms of _project_op/2 in model.
 
@@ -97,8 +98,10 @@ class ConfigParser:
                     # project_operators[operator].add({"name": signature[0].name, "arity": signature[1].number})
                     project_operators[operator].add((signature[0].name, signature[1].number))
                 else:
-                    logger.warning(
-                        f"_project_op/2: Second argument '{args[1]}' is not a valid signature. (atom: {atom.symbol})"
+                    cls.logger.warning(
+                        "_project_op/2: Second argument '%s' is not a valid signature. (atom: %s)",
+                        args[1],
+                        atom.symbol,
                     )
                     continue
 
@@ -139,9 +142,7 @@ class ConfigParser:
 
     # pylint: disable=too-many-nested-blocks, too-many-branches
     @classmethod
-    def _parse_destroy_operators(
-        cls, solver: Solver, declarative: bool, logger: LNSLogger
-    ) -> dict[str, DestroyOperator]:
+    def _parse_destroy_operators(cls, solver: Solver, declarative: bool) -> dict[str, DestroyOperator]:
         """
         Extract and validate destroy operators from atoms of _destroy_op/2 in model.
 
@@ -159,8 +160,10 @@ class ConfigParser:
                 else:
                     operator = args[0].string
                 if operator in destroy_operators:
-                    logger.warning(
-                        f"_destroy_op/2: Multiple definitions of destroy operator '{operator}'. Ignoring {atom}."
+                    cls.logger.warning(
+                        "_destroy_op/2: Multiple definitions of destroy operator '%s'. Ignoring %s.",
+                        operator,
+                        atom,
                     )
                     continue
                 destroy_operators.setdefault(
@@ -177,15 +180,17 @@ class ConfigParser:
                         if cls._is_percent_or_number(spec):
                             parsed_spec = [{"type": spec.name, "value": spec.arguments[0].number}]
                         else:
-                            logger.warning(f"_destroy_op/2: Second argument '{spec}' is invalid. (atom: {atom.symbol})")
+                            cls.logger.warning(
+                                "_destroy_op/2: Second argument '%s' is invalid. (atom: %s)", spec, atom.symbol
+                            )
                             continue
                     else:
                         for arg in spec.arguments:
                             if cls._is_percent_or_number(arg):
                                 parsed_spec.append({"type": arg.name, "value": arg.arguments[0].number})
                             else:
-                                logger.warning(
-                                    f"_destroy_op/2: Second argument '{arg}' is invalid. (atom: {atom.symbol})"
+                                cls.logger.warning(
+                                    "_destroy_op/2: Second argument '%s' is invalid. (atom: %s)", arg, atom.symbol
                                 )
                                 break
                         # ?? TODO check arg missmatch
@@ -197,7 +202,7 @@ class ConfigParser:
                         if len(parsed_spec) < len(spec.arguments):
                             continue
                 else:
-                    logger.warning(f"_destroy_op/2: Second argument '{spec}' is invalid. (atom: {atom.symbol})")
+                    cls.logger.warning("_destroy_op/2: Second argument '%s' is invalid. (atom: %s)", spec, atom.symbol)
                     continue
 
                 destroy_operators[operator] = DestroyOperator.from_specs(operator, parsed_spec)
@@ -250,9 +255,7 @@ class ConfigParser:
         )
 
     @classmethod
-    def _parse_prioritize_operators(
-        cls, solver: Solver, declarative: bool, logger: LNSLogger
-    ) -> dict[str, PrioritizeOperator]:
+    def _parse_prioritize_operators(cls, solver: Solver, declarative: bool) -> dict[str, PrioritizeOperator]:
         """
         Extract and validate prioritize operators from atoms of _prioritize_op/3 in model.
 
@@ -271,9 +274,10 @@ class ConfigParser:
                     operator = args[0].string
                 if operator in prioritize_operators:
                     # fmt: off
-                    logger.warning(
-                        f"_prioritize_op/3: Multiple definitions of prioritize operator '{operator}'. "
-                        f"Ignoring {atom.symbol}."
+                    cls.logger.warning(
+                        "_prioritize_op/3: Multiple definitions of prioritize operator '%s'. Ignoring %s.",
+                        operator,
+                        atom.symbol,
                     )
                     # fmt: on
                     continue
@@ -289,9 +293,10 @@ class ConfigParser:
                     value = value_param.number
                 else:
                     # fmt: off
-                    logger.warning(
-                        f"_prioritize_op/3: Second argument '{value_param}' is neither an integer nor inf. "
-                        f"(atom: {atom.symbol})"
+                    cls.logger.warning(
+                        "_prioritize_op/3: Second argument '%s' is neither an integer nor inf. (atom: %s)",
+                        value_param,
+                        atom.symbol,
                     )
                     # fmt: on
                     continue
@@ -301,9 +306,11 @@ class ConfigParser:
                     prioritize_operators[operator].set_spec({"value": value, "modifier": modifier_param.name})
                 else:
                     # fmt: off
-                    logger.warning(
-                        f"_prioritize_op/3: Third argument '{modifier_param}' is not one of: "
-                        f"sign, level, true, false, init, factor. (atom: {atom.symbol})"
+                    cls.logger.warning(
+                        "_prioritize_op/3: Third argument '%s' is not one of: "
+                        "sign, level, true, false, init, factor. (atom: %s)",
+                        modifier_param,
+                        atom.symbol,
                     )
                     # fmt: on
                     continue
@@ -312,6 +319,54 @@ class ConfigParser:
             prioritize_operators["default"] = PrioritizeOperator.from_spec("default", {"value": 1, "modifier": "true"})
 
         return prioritize_operators
+
+    @classmethod
+    def _parse_search_operators(cls, solver: Solver, declarative: bool) -> dict[str, SearchOperator]:
+        """
+        Extract LNS solver option sets from _search_param/2 atoms.
+
+        :param solver: SolverInterface object.
+        :param declarative: Whether to parse declarative configuration or not.
+        :return: Dictionary mapping search operator names to SearchOperator objects.
+        """
+        search_operators: dict[str, SearchOperator] = {}
+        if not declarative:
+            return search_operators
+
+        for atom in solver.control.symbolic_atoms.by_signature("_search_param", 2):
+            operator_arg, parameter = atom.symbol.arguments
+            if operator_arg.type != SymbolType.String:
+                operator = str(operator_arg)
+            else:
+                operator = operator_arg.string
+
+            search_operators.setdefault(operator, SearchOperator(operator))
+
+            if parameter.type != SymbolType.Function or parameter.name != "" or len(parameter.arguments) != 2:
+                cls.logger.warning(
+                    "_search_param/2: Second argument '%s' is invalid. (atom: %s)", parameter, atom.symbol
+                )
+                continue
+
+            key_arg, value_arg = parameter.arguments
+            value: int | str
+            if key_arg.type == SymbolType.String:
+                key = key_arg.string
+            else:
+                key = str(key_arg)
+            key = key.replace("-", "_")
+            if value_arg.type == SymbolType.Number:
+                value = value_arg.number
+            elif value_arg.type == SymbolType.String:
+                value = value_arg.string
+            else:
+                value = str(value_arg)
+            try:
+                search_operators[operator][key] = value
+            except (KeyError, TypeError) as error:
+                cls.logger.warning("_search_param/2: %s (atom: %s)", error, atom.symbol)
+
+        return search_operators
 
     # prioritize op can not be created through _prioritize/2
     # @classmethod
@@ -347,16 +402,17 @@ class ConfigParser:
         defined_project_operators: list[str],
         defined_destroy_operators: list[str],
         defined_prioritize_operators: list[str],
+        defined_search_operators: list[str],
         declarative: bool,
-        logger: LNSLogger,
     ) -> dict[str, dict[str, list[str]]]:
         """
-        Extract and validate configurations from atoms of _config/4.
+        Extract and validate configurations from atoms of _config/4 and _config/5.
 
         :param solver: Solver object.
         :param defined_project_operators: List of available project operator names.
         :param defined_destroy_operators: List of available destroy operator names.
         :param defined_prioritize_operators: List of available prioritize operator names.
+        :param defined_search_operators: List of available search operator names.
         :param declarative: Whether to parse declarative configuration or not.
         :return: Dictionary mapping configuration names to lists of operator names.
         """
@@ -365,15 +421,20 @@ class ConfigParser:
             "project_operators": set(defined_project_operators),
             "destroy_operators": set(defined_destroy_operators),
             "prioritize_operators": set(defined_prioritize_operators),
+            "search_operators": set(defined_search_operators),
         }
         operator_args_info: list[tuple[int, dict[str, str]]] = [
             (1, {"key": "project_operators", "type": "Project"}),
             (2, {"key": "destroy_operators", "type": "Destroy"}),
             (3, {"key": "prioritize_operators", "type": "Prioritize"}),
+            (4, {"key": "search_operators", "type": "Search"}),
         ]
 
         if declarative:
-            for atom in solver.control.symbolic_atoms.by_signature("_config", 4):
+            for atom in chain(
+                solver.control.symbolic_atoms.by_signature("_config", 5),
+                solver.control.symbolic_atoms.by_signature("_config", 4),
+            ):
                 args = atom.symbol.arguments
                 if args[0].type != SymbolType.String:
                     config_name = str(args[0])
@@ -384,27 +445,48 @@ class ConfigParser:
                 # logger.warning(f"_config/4: Multiple definitions of configuration '{config_name}'. Ignoring {atom}.")
                 # continue
                 configs.setdefault(
-                    config_name, {"project_operators": set(), "destroy_operators": set(), "prioritize_operators": set()}
+                    config_name,
+                    {
+                        "project_operators": set(),
+                        "destroy_operators": set(),
+                        "prioritize_operators": set(),
+                        "search_operators": set(),
+                    },
                 )
 
                 # !todo support for multi ops required?
                 # _config("Random", "plays_3",("random_n";"random_40"), "1_true").
-                for index, info in operator_args_info:
+                for index, info in operator_args_info[: len(args) - 1]:
                     key = info["key"]
                     operator_atom = args[index]
                     if operator_atom.type != SymbolType.String:
                         operator_name = str(operator_atom)
                     else:
                         operator_name = operator_atom.string
-                    if operator_name in defined_operators[key]:
-                        configs[config_name][key].add(operator_name)
-                    else:
-                        logger.warning(
-                            f"_config/4: {info['type']} operator {operator_name} is not defined. (atom: {atom.symbol})"
+                    if operator_name not in defined_operators[key]:
+                        cls.logger.warning(
+                            "_config/%s: %s operator %s is not defined. (atom: %s)",
+                            len(args),
+                            info["type"],
+                            operator_name,
+                            atom.symbol,
                         )
+                        continue
+                    selected_operators = configs[config_name][key]
+                    if key == "prioritize_operators" and selected_operators and operator_name not in selected_operators:
+                        cls.logger.warning(
+                            "_config/%s: Configuration '%s' defines more than one prioritize operator; "
+                            "ignoring '%s'. (atom: %s)",
+                            len(args),
+                            config_name,
+                            operator_name,
+                            atom.symbol,
+                        )
+                        continue
+                    selected_operators.add(operator_name)
 
         if not configs:
-            configs["default"] = defined_operators
+            configs["default"] = {key: set(operators) for key, operators in defined_operators.items()}
 
         # !todo why sort?
         sorted_configs = {
@@ -423,7 +505,6 @@ class ConfigParser:
         supported_strategies: list[str],
         default_strategy: str,
         declarative: bool,
-        logger: LNSLogger,
     ) -> tuple[str, dict[str, dict[str, list[str]]]]:
         """
         Extract and validate strategy and configurations subject to selection from atoms of _strategy/2.
@@ -447,16 +528,20 @@ class ConfigParser:
                 else:
                     strategy_name = args[0].string
                 if strategy_name not in supported_strategies:
-                    logger.warning(f"_strategy/2: Strategy '{strategy_name}' is not supported. (atom: {atom.symbol})")
+                    cls.logger.warning(
+                        "_strategy/2: Strategy '%s' is not supported. (atom: %s)", strategy_name, atom.symbol
+                    )
                     continue
 
                 if strategy is None:
                     strategy = strategy_name
                 if strategy != strategy_name:
                     # fmt: off
-                    logger.warning(
-                        f"_strategy/2: Multiple strategies specified. Using '{strategy}' and ignoring "
-                        f"'{strategy_name}'. (atom: {atom.symbol})"
+                    cls.logger.warning(
+                        "_strategy/2: Multiple strategies specified. Using '%s' and ignoring '%s'. (atom: %s)",
+                        strategy,
+                        strategy_name,
+                        atom.symbol,
                     )
                     # fmt: on
                     continue
@@ -468,7 +553,7 @@ class ConfigParser:
                 if config_name in defined_configs:
                     candidate_configs[config_name] = defined_configs[config_name]
                 else:
-                    logger.warning(f"_strategy/2: Config '{config_name}' is not defined. (atom: {atom.symbol})")
+                    cls.logger.warning("_strategy/2: Config '%s' is not defined. (atom: %s)", config_name, atom.symbol)
                     continue
 
         if not candidate_configs:
@@ -490,12 +575,11 @@ class ConfigParser:
         :return: Configuration catalog used by the LNS loop.
         """
         # pylint: disable=protected-access
-        logger = lns_object.logger.getChild("ConfigParser")
         solver = lns_object.solver
         options = lns_object.options
         declarative = options._declarative
-        project_operators = cls._parse_project_operator(solver, declarative, logger)
-        destroy_operators = cls._parse_destroy_operators(solver, declarative, logger)
+        project_operators = cls._parse_project_operator(solver, declarative)
+        destroy_operators = cls._parse_destroy_operators(solver, declarative)
         if not declarative:
             if options._destruction_rate > 0:
                 dest_op = DestroyOperator.from_specs("default", [{"type": "p", "value": options._destruction_rate}])
@@ -503,14 +587,15 @@ class ConfigParser:
                 dest_op = DestroyOperator.from_specs("default", [{"type": "auto", "value": None}])
             destroy_operators = {"default": dest_op}
 
-        prioritize_operators = cls._parse_prioritize_operators(solver, declarative, logger)
+        prioritize_operators = cls._parse_prioritize_operators(solver, declarative)
+        search_operators = cls._parse_search_operators(solver, declarative)
         defined_configs = cls._parse_configs(
             solver,
             list(project_operators.keys()),
             list(destroy_operators.keys()),
             list(prioritize_operators.keys()),
+            list(search_operators.keys()),
             declarative,
-            logger,
         )
         strategy, candidate_configs = cls._parse_strategy(
             solver,
@@ -518,7 +603,6 @@ class ConfigParser:
             options.get_supported_adaptive_strategy_names(),
             options.default_adaptive_strategy_name,
             declarative,
-            logger,
         )
 
         config_catalog: ConfigCatalog = {
@@ -526,9 +610,11 @@ class ConfigParser:
             "destroy_operators": destroy_operators,
             "prioritize_operators": prioritize_operators,
             "configs": candidate_configs,
+            "search_operators": search_operators,
             "strategy": strategy,
         }
-        lns_object.logger.debug("LNS configuration catalog: %s", cls._format_config_catalog(config_catalog))
+        cls.logger.debug("LNS configuration catalog: %s", cls._format_config_catalog(config_catalog))
+
         return config_catalog
 
     @classmethod
@@ -559,24 +645,32 @@ class ConfigParser:
             for name, prioritize_specs in config_catalog["prioritize_operators"].items()
         )
 
+        search_operators = ",".join(
+            name + "{" + ",".join(f"{key}={value}" for key, value in search_options.items()) + "}"
+            for name, search_options in config_catalog["search_operators"].items()
+        )
+
         out = (
             f"project_operators={{{project_operators}}}, "
             f"destroy_operators={{{destroy_operators}}}, "
-            f"prioritize_operators={{{prioritize_operators}}}"
+            f"prioritize_operators={{{prioritize_operators}}}, "
+            f"search_operators={{{search_operators}}}"
         )
         if "configs" in config_catalog:
             configs = ",".join(
-                config
-                + "["
-                + "project_operators={"
-                + ",".join(operators["project_operators"])
-                + "},destroy_operators={"
-                + ",".join(operators["destroy_operators"])
-                + "},prioritize_operators={"
-                + ",".join(operators["prioritize_operators"])
-                + "}"
+                f"{config_name}["
+                + ",".join(
+                    f"{key}={{{','.join(config[key])}}}"
+                    for key in (
+                        "project_operators",
+                        "destroy_operators",
+                        "prioritize_operators",
+                        "search_operators",
+                    )
+                    if key in config
+                )
                 + "]"
-                for config, operators in config_catalog["configs"].items()
+                for config_name, config in config_catalog["configs"].items()
             )
             out += f", configs={{{configs}}}"
 
@@ -599,13 +693,14 @@ class ConfigParser:
             return cached_specs
 
         specs: dict[str, set[Symbol]] = {}
+        arities = {"_project": 2, "_destroy": 3, "_prioritize": 2}
         for atom in model.true:
-            if atom.match("_project", 2):
-                specs.setdefault("_project", set()).add(atom)
-            elif atom.match("_destroy", 3):
-                specs.setdefault("_destroy", set()).add(atom)
-            elif atom.match("_prioritize", 2):
-                specs.setdefault("_prioritize", set()).add(atom)
+            if atom.type != SymbolType.Function:
+                continue
+            name = atom.name
+            arity = arities.get(name)
+            if arity is not None and atom.positive and len(atom.arguments) == arity:
+                specs.setdefault(name, set()).add(atom)
 
         cls._op_specs_cache[model] = specs
         return specs
@@ -638,7 +733,7 @@ class ConfigParser:
             if operator_name == project_operator_name:
                 is_project2_defined = True
                 second_arg = args[1]
-                if cls._is_atom(second_arg) and second_arg in model.shown:
+                if cls._is_atom(second_arg) and second_arg in model.true:
                     projected_atoms.add(second_arg)
 
         # default project all shown

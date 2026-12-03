@@ -393,6 +393,15 @@ class TestOptionsParser(TestCase):
         # fmt: on
         self.assertEqual(description_text, expected_description_text)
 
+    def test_input_files(self):
+        """
+        Test optional input files and the stdin marker.
+        """
+        for files in ([], ["-"], ["x.lp"], ["x.lp", "-"]):
+            with self.subTest(files=files):
+                args = self.parser.parse_args(["--preset=lns", *files])
+                self.assertEqual(args.files, files)
+
     def test_parser(self):
         """
         Test the parse_args method.
@@ -413,6 +422,7 @@ class TestOptionsParser(TestCase):
                 "context": UNSET,
                 "minimize_variable": UNSET,
                 "init_time_limit": UNSET,
+                "init_time_limit_include_grounding": UNSET,
                 "init_cutoff": UNSET,
                 "init_solve_limit": UNSET,
                 "init_configuration": UNSET,
@@ -468,6 +478,7 @@ class TestOptionsParser(TestCase):
                 "var1",
                 "--init-time-limit",
                 "30",
+                "--init-time-limit-include-grounding",
                 "--init-cutoff",
                 "10",
                 "--init-solve-limit",
@@ -539,6 +550,7 @@ class TestOptionsParser(TestCase):
             "context": UNSET,
             "minimize_variable": parse_term("var1"),
             "init_time_limit": 30,
+            "init_time_limit_include_grounding": True,
             "init_cutoff": 10,
             "init_solve_limit": "5,umax",
             "init_configuration": "tweety",

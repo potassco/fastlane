@@ -1,8 +1,8 @@
-import nox
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
+import nox
 
 nox.options.sessions = "lint_pylint", "typecheck", "test"
 
@@ -65,6 +65,7 @@ def format(session):
         black_args.insert(0, "--check")
         black_args.insert(1, "--diff")
     session.run("black", *black_args)
+
 
 @nox.session
 def doc(session):

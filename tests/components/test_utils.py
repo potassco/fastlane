@@ -69,6 +69,12 @@ class TestUtils(TestCase):
             update_time_limit(lns_object, solver_config)
             self.assertEqual(solver_config.time_limit, 10)
 
+        for remaining in (0.4, 0.0):
+            with mock.patch.object(lns_object.timer, "remaining_time", return_value=remaining):
+                solver_config.time_limit = 5
+                update_time_limit(lns_object, solver_config)
+                self.assertEqual(solver_config.time_limit, remaining)
+
     def test_increase_solve_limit(self):
         """
         Test the increase_solve_limit function.
@@ -100,6 +106,7 @@ class TestUtils(TestCase):
         self.assertEqual(increase_time_limit(timer, time_limit, solver_time_limit, 50), 30)
         # no overall time limit, should increase
         self.assertEqual(increase_time_limit(timer, None, solver_time_limit, 50), 30)
+        self.assertAlmostEqual(increase_time_limit(timer, None, 1.25, 10), 1.375)
 
     def test_increase_cutoff(self):
         """
@@ -161,4 +168,15 @@ class TestUtils(TestCase):
                 latest_stats=latest_stats,
             ),
             15,
+        )
+        self.assertAlmostEqual(
+            increase_cutoff(
+                current_cutoff=1.25,
+                cutoff_threshold=5,
+                increase_rate=10,
+                timer=timer,
+                time_limit=None,
+                latest_stats=latest_stats,
+            ),
+            1.375,
         )
